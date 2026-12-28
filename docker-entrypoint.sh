@@ -20,6 +20,9 @@ case "$1" in
         fi
         exec ./get.sh "$@"
         ;;
+    serve)
+        exec python3 ./serve.py
+        ;;
     mcp)
         exec python3 ./mcp_server.py
         ;;

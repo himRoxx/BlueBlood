@@ -38,10 +38,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY --from=blueblood /src/bbc /src/hello /src/md /src/health ./
 COPY --from=render /src/renderer/target/release/render ./
-COPY get.sh r2 proxy.sh proxies.txt docker-entrypoint.sh mcp_server.py ./
+COPY get.sh r2 proxy.sh proxies.txt docker-entrypoint.sh mcp_server.py serve.py ./
 RUN chmod +x bbc hello md health render get.sh r2 proxy.sh docker-entrypoint.sh \
     && chown -R blueblood:blueblood /app
 USER blueblood
 ENV PROXY_STATE=/tmp/.proxy_index
 ENTRYPOINT ["./docker-entrypoint.sh"]
-CMD []
+CMD ["serve"]
