@@ -50,7 +50,26 @@ It is a small Rust renderer (QuickJS, no browser engine), an MCP server, and com
 
 ## Quick start
 
-With Docker:
+Try the prebuilt image (x86-64), with nothing to compile:
+
+```sh
+docker run --rm ghcr.io/himroxx/blueblood --show https://quotes.toscrape.com/js/
+```
+
+To use it as an MCP server, add this to your client configuration:
+
+```json
+{
+  "mcpServers": {
+    "blueblood": {
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "ghcr.io/himroxx/blueblood", "mcp"]
+    }
+  }
+}
+```
+
+Or build it yourself:
 
 ```sh
 docker build -t blueblood .
