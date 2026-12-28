@@ -39,12 +39,13 @@ dir=$(cd "$(dirname "$0")" && pwd)
 MIN=${MIN:-1000}
 MAX_PAGES=${MAX_PAGES:-50}
 
+blocked() {
+    [ "$(printf '%s' "$1" | wc -c)" -lt 3000 ] &&
+    printf '%s' "$1" | grep -qiE "enable javascript|verify (that )?you are (a )?human|just a moment|verifying your browser"
+}
+
 good() {
-    page=$1
-    size=$(printf '%s' "$page" | wc -c)
-    [ "$size" -ge "$MIN" ] &&
-    ! { [ "$size" -lt 3000 ] &&
-        printf '%s' "$page" | grep -qiE "enable javascript|verify (that )?you are (a )?human|just a moment"; }
+    [ "$(printf '%s' "$1" | wc -c)" -ge "$MIN" ]
 }
 
 scheme_host() {
@@ -191,6 +192,12 @@ while [ -n "$queue" ]; do
 
     content=$(printf '%s' "$html" | "$dir/md"; printf x)
     content=${content%x}
+
+    if blocked "$content"; then
+        echo "get.sh: $current returned a bot check, not the page" >&2
+        failed=1
+        continue
+    fi
 
     if [ "$current_depth" -eq 0 ]; then
         good "$content" || {

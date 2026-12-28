@@ -4,12 +4,15 @@
 A thin wrapper around r2, get.sh, health and md.
 Set BB_ALLOW_PRIVATE=1 to allow localhost and private-network URLs.
 """
-import ipaddress, json, os, signal, socket, subprocess, sys
+import ipaddress, json, os, re, signal, socket, subprocess, sys
 from urllib.parse import urlsplit
 
 HOME = os.environ.get("BB_HOME") or os.path.dirname(os.path.abspath(__file__))
 VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 MAX_CHARS = 40000
+# Keep in step with blocked() in get.sh.
+BOT_CHECK = re.compile(r"enable javascript|verify (that )?you are (a )?human|just a moment|verifying your browser",
+                       re.IGNORECASE)
 
 
 class ToolError(Exception):
@@ -73,6 +76,9 @@ def fetch_page(args):
     code, out, err = run(["sh", tool_path("r2"), *flags, url], 60)
     if code != 0 or not out.strip():
         raise ToolError(err or f"could not render {url}")
+    markdown = run([tool_path("md")], 30, stdin=out.encode())[1] if fmt == "html" else out
+    if len(markdown.encode()) < 3000 and BOT_CHECK.search(markdown):
+        raise ToolError(f"{url} returned a bot check, not the page")
     return out
 
 
