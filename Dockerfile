@@ -24,6 +24,8 @@ COPY renderer ./renderer
 RUN cargo build --release -j 4 --manifest-path renderer/Cargo.toml
 
 FROM debian:bookworm-slim
+# Proves to the MCP Registry that this image belongs to the name in server.json.
+LABEL io.modelcontextprotocol.server.name="io.github.himRoxx/blueblood"
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \

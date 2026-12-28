@@ -1,6 +1,32 @@
 # Blueblood
 
-A custom web-to-Markdown solution: a headless renderer that runs JavaScript, command-line tools written in its own compiled language, and an MCP server for AI agents.
+[![Docker](https://github.com/himRoxx/BlueBlood/actions/workflows/docker.yml/badge.svg)](https://github.com/himRoxx/BlueBlood/actions/workflows/docker.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**Turn JavaScript-heavy web pages into Markdown for AI agents, without running Chrome.**
+
+Fetch [a page that builds its content with JavaScript](https://quotes.toscrape.com/js/) and convert the HTML directly, and you get only the page header:
+
+```
+#  [Quotes to Scrape](/)
+
+[Login](/login)
+```
+
+Blueblood runs the page's scripts first, so the content is there:
+
+```
+#  [Quotes to Scrape](/)
+
+[Login](/login)
+
+“The world as we have created it is a process of our thinking. It cannot be changed without changing our thinking.”by Albert Einstein
+
+Tags: change deep-thoughts thinking world
+...
+```
+
+It is a small Rust renderer (QuickJS, no browser engine), an MCP server, and command-line tools written in Blueblood's own self-hosting language.
 
 - **Render** JavaScript-driven pages to HTML or Markdown, without a full browser
 - **Crawl** same-host links to a chosen depth
@@ -30,10 +56,10 @@ With Docker:
 docker build -t blueblood .
 
 # Render a page to Markdown
-docker run --rm -e MIN=1 blueblood --show https://example.com
+docker run --rm blueblood --show https://quotes.toscrape.com/js/
 
 # Follow same-host links one level deep
-docker run --rm -e MIN=1 blueblood --show --depth 1 https://example.com
+docker run --rm blueblood --show --depth 1 https://quotes.toscrape.com/js/
 
 # Check URL status
 docker run --rm blueblood health https://example.com
@@ -43,12 +69,12 @@ Or with Docker Compose:
 
 ```sh
 docker compose build
-MIN=1 docker compose run --rm blueblood --show https://example.com
+docker compose run --rm blueblood --show https://quotes.toscrape.com/js/
 ```
 
 The first build compiles BoringSSL from source, so it takes a while.
 
-> The crawler rejects a first page with less than 1000 bytes of Markdown, to catch failed or blocked renders. `example.com` is shorter than that, so these examples set `MIN=1`. You can usually omit it for real sites.
+> The crawler rejects a first page with less than 1000 bytes of Markdown, to catch failed or blocked renders. For genuinely short pages such as `example.com`, set `-e MIN=1`.
 
 ## How it works
 
@@ -351,6 +377,10 @@ The renderer is deliberately lightweight and is not a full browser.
 ├── docker-compose.yml
 └── docker-entrypoint.sh
 ```
+
+## Feedback and contributing
+
+If a page renders wrong, [open an issue](https://github.com/himRoxx/BlueBlood/issues/new/choose) with the URL. See [CONTRIBUTING.md](CONTRIBUTING.md) to work on the code.
 
 ## Responsible use
 
