@@ -7,10 +7,7 @@
 set -e
 
 if [ $# -eq 0 ]; then
-    echo "usage: docker run --rm blueblood --show [--depth N] URL" >&2
-    echo "       docker run --rm blueblood health URL..." >&2
-    echo "       docker run --rm blueblood md URL" >&2
-    exit 2
+    set -- serve
 fi
 
 case "$1" in
