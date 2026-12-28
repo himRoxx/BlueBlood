@@ -1,0 +1,15 @@
+services:
+  blueblood:
+    build: .
+    image: blueblood
+    environment:
+      PROXY: ${PROXY:-}
+      PROXIES: ${PROXIES:-}
+      PROXY_FILE: ${PROXY_FILE:-/app/proxies.txt}
+      PROXY_RETRIES: ${PROXY_RETRIES:-}
+      MIN: ${MIN:-}
+      BB_FINGERPRINT: ${BB_FINGERPRINT:-}
+      BB_LANG: ${BB_LANG:-}
+      BB_TZ: ${BB_TZ:-}
+    volumes:
+      - ./proxies.txt:/app/proxies.txt:ro

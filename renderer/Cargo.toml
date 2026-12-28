@@ -1,0 +1,20 @@
+[package]
+name = "render"
+version = "0.1.0"
+edition = "2021"
+description = "Blueblood headless renderer: fetch a URL, run JavaScript, dump HTML"
+
+[dependencies]
+html5ever = "0.40"
+markup5ever_rcdom = "0.40.1"
+rquickjs = { version = "0.15", features = ["macro", "loader"] }
+tokio = { version = "1", features = ["rt", "net", "time"] }
+url = "2"
+# Release candidates: pinned so a newer one cannot change the API or fingerprints.
+wreq = { version = "=6.0.0-rc.31", features = ["cookies", "gzip", "brotli", "deflate", "zstd", "socks"] }
+wreq-util = "=3.0.0-rc.14"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

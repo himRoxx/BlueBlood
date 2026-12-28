@@ -1,0 +1,8 @@
+.git
+.proxy_index
+*.o
+hello.s
+md.s
+health.s
+bbc.s
+renderer/target
