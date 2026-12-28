@@ -15,10 +15,12 @@ fi
 
 ulimit -v 1000000 # KB: a runaway page fails instead of taking the machine's memory
 
+timeout=${BB_TIMEOUT:-180} # seconds; high because proof-of-work checks can be slow
+
 if [ -n "$BB_PROXY" ]; then
-    dump=$("$dir/render" --quiet --proxy "$BB_PROXY" fetch "$1" --dump html --wait-until networkidle0 --timeout 30 2>/dev/null) || exit 1
+    dump=$("$dir/render" --quiet --proxy "$BB_PROXY" fetch "$1" --dump html --wait-until networkidle0 --timeout "$timeout" 2>/dev/null) || exit 1
 else
-    dump=$("$dir/render" --quiet fetch "$1" --dump html --wait-until networkidle0 --timeout 30 2>/dev/null) || exit 1
+    dump=$("$dir/render" --quiet fetch "$1" --dump html --wait-until networkidle0 --timeout "$timeout" 2>/dev/null) || exit 1
 fi
 
 if [ "$html" -eq 1 ]; then

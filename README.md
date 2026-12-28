@@ -289,6 +289,7 @@ PROXY=http://user:pass@proxy.example:8000 ./r2 https://example.com
 | `PROXY_STATE` | `./.proxy_index` | `proxy.sh` | Rotation position (`/tmp/.proxy_index` in Docker) |
 | `PROXY_RETRIES` | number of proxies | `get.sh` | Attempts per page, capped at the number of proxies |
 | `BB_PROXY` | unset | `r2` | Force a specific proxy |
+| `BB_TIMEOUT` | `180` | `r2`, `mcp_server.py` | Seconds allowed to render one page |
 | `MIN` | `1000` | `get.sh` | Minimum Markdown size in bytes for the first page |
 | `MAX_PAGES` | `50` | `get.sh` | Page limit per crawl |
 | `BB_FINGERPRINT` | `random` | `render` | Browser identity |

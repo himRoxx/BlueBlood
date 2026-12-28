@@ -8,6 +8,7 @@ description = "Blueblood headless renderer: fetch a URL, run JavaScript, dump HT
 html5ever = "0.40"
 markup5ever_rcdom = "0.40.1"
 rquickjs = { version = "0.15", features = ["macro", "loader"] }
+sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "net", "time"] }
 url = "2"
 # Release candidates: pinned so a newer one cannot change the API or fingerprints.

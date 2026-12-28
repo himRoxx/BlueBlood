@@ -688,6 +688,130 @@
     return out;
   };
 
+  // ---- Encoding and hashing -------------------------------------------------
+
+  g.TextEncoder = g.TextEncoder || function TextEncoder() {};
+  g.TextEncoder.prototype.encode = g.TextEncoder.prototype.encode || function (value) {
+    const s = value === undefined ? "" : String(value);
+    const ascii = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) {
+      const code = s.charCodeAt(i);
+      if (code > 127) {
+        const utf8 = unescape(encodeURIComponent(s));
+        return Uint8Array.from(utf8, function (c) { return c.charCodeAt(0); });
+      }
+      ascii[i] = code;
+    }
+    return ascii;
+  };
+
+  const hashes = { "SHA-256": 256, "SHA-384": 384, "SHA-512": 512 };
+  g.crypto = {
+    // Math.random underneath: enough for page scripts, not for secrets.
+    getRandomValues: function (array) {
+      const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+      return array;
+    },
+    subtle: {
+      digest: function (algorithm, data) {
+        try {
+          const bits = hashes[String((algorithm && algorithm.name) || algorithm).toUpperCase()];
+          if (!bits) throw new Error("unsupported digest algorithm");
+          const view = ArrayBuffer.isView(data)
+            ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+            : new Uint8Array(data);
+          return Promise.resolve(native.sha(bits, view));
+        } catch (e) {
+          return Promise.reject(e);
+        }
+      },
+    },
+  };
+
+  // ---- Blob and Worker ------------------------------------------------------
+
+  const blobs = new Map();
+  let nextBlob = 1;
+
+  g.Blob = function Blob(parts, options) {
+    const text = (parts || []).map(function (part) {
+      return part instanceof g.Blob ? part._text : String(part);
+    }).join("");
+    method(this, "_text", text);
+    this.size = text.length;
+    this.type = (options && options.type) || "";
+  };
+  g.Blob.prototype.text = function () { return Promise.resolve(this._text); };
+
+  g.URL.createObjectURL = function (blob) {
+    const url = "blob:" + native.location.origin + "/" + nextBlob++;
+    blobs.set(url, blob);
+    return url;
+  };
+  g.URL.revokeObjectURL = function (url) { blobs.delete(String(url)); };
+
+  // There are no threads: a worker is a separate scope that takes turns with the
+  // page. Messages are passed by reference rather than cloned.
+  g.Worker = function Worker(url) {
+    const worker = this;
+    const scope = { onmessage: null, onerror: null };
+    const timers = new Set();
+    let dead = false;
+
+    function later(task) {
+      Promise.resolve().then(function () {
+        if (dead) return;
+        try { task(); } catch (e) { console.error(e); }
+      });
+    }
+    function send(target, type, key, value) {
+      later(function () {
+        native.hold(); // a worker is active, so the page is not idle yet
+        const event = new g.Event(type);
+        event[key] = value;
+        dispatchEvent.call(target, event);
+      });
+    }
+
+    scope.self = scope;
+    scope.postMessage = function (data) { send(worker, "message", "data", data); };
+    scope.addEventListener = addEventListener.bind(scope);
+    scope.removeEventListener = removeEventListener.bind(scope);
+    scope.close = function () { worker.terminate(); };
+    scope.setTimeout = function (fn, ms) {
+      const id = g.setTimeout(function () {
+        timers.delete(id);
+        if (!dead) fn();
+      }, ms);
+      timers.add(id);
+      return id;
+    };
+    scope.clearTimeout = function (id) {
+      timers.delete(id);
+      g.clearTimeout(id);
+    };
+
+    method(this, "postMessage", function (data) { send(scope, "message", "data", data); });
+    method(this, "terminate", function () {
+      dead = true;
+      timers.forEach(function (id) { g.clearTimeout(id); });
+      timers.clear();
+    });
+
+    const blob = blobs.get(String(url));
+    const source = blob ? blob._text : String(native.fetch(String(url), "GET", [], undefined).body);
+    later(function () {
+      try {
+        new Function("self", "with (self) {\n" + source + "\n}").call(scope, scope);
+      } catch (e) {
+        send(worker, "error", "message", String(e));
+      }
+    });
+  };
+  method(g.Worker.prototype, "addEventListener", addEventListener);
+  method(g.Worker.prototype, "removeEventListener", removeEventListener);
+
   g.Image = function () { return doc.createElement("img"); };
   g.Option = function (text, value) {
     var o = doc.createElement("option");

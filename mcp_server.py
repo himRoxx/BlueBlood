@@ -73,7 +73,9 @@ def fetch_page(args):
     if fmt not in ("markdown", "html"):
         raise ToolError("format must be 'markdown' or 'html'")
     flags = ["--html"] if fmt == "html" else []
-    code, out, err = run(["sh", tool_path("r2"), *flags, url], 60)
+    # Longer than the render timeout in r2, so that r2 reports its own failure.
+    limit = int(os.environ.get("BB_TIMEOUT") or 180) + 20
+    code, out, err = run(["sh", tool_path("r2"), *flags, url], limit)
     if code != 0 or not out.strip():
         raise ToolError(err or f"could not render {url}")
     markdown = run([tool_path("md")], 30, stdin=out.encode())[1] if fmt == "html" else out

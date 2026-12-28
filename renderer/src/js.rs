@@ -7,9 +7,10 @@ use rquickjs::function::Opt;
 use rquickjs::loader::{Loader, Resolver};
 use rquickjs::prelude::*;
 use rquickjs::{
-    Array, CatchResultExt, Class, Context, Ctx, Error, Exception, Function, JsLifetime, Module,
-    Object, Persistent, Runtime, Value,
+    Array, ArrayBuffer, CatchResultExt, Class, Context, Ctx, Error, Exception, Function, JsLifetime,
+    Module, Object, Persistent, Runtime, TypedArray, Value,
 };
+use sha2::{Digest, Sha256, Sha384, Sha512};
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,6 +40,9 @@ const MAX_SCRIPTS: usize = 128;
 const MAX_SCRIPT_BYTES: usize = 1_500_000;
 const MAX_TIMERS: usize = 64;
 const JS_MEMORY_LIMIT: usize = 96 * 1024 * 1024;
+const MAX_RELOADS: usize = 2;
+/// How long after a worker message the page's pending timeouts are still awaited.
+const WORKER_HOLD: Duration = Duration::from_secs(2);
 
 struct Page {
     doc: Document,
@@ -50,6 +54,9 @@ struct Page {
     scripts_run: usize,
     last_activity: Instant,
     inflight: u32,
+    /// Set by `location.reload()`.
+    reload: bool,
+    hold_until: Option<Instant>,
     /// Node id to wrapper object, so a node is always the same JavaScript object.
     wrappers: Option<Persistent<Array<'static>>>,
     hooks: Option<Hooks>,
@@ -616,8 +623,30 @@ impl Renderer {
         }
     }
 
-    pub fn fetch_html(&self, http: Http, url: &str) -> Result<String, String> {
+    pub fn fetch_html(&self, mut http: Http, url: &str) -> Result<String, String> {
         let deadline = Instant::now() + self.timeout;
+        let mut url = url.to_string();
+        let mut reloads = 0;
+        loop {
+            let (html, final_url, returned, reload) = self.load_page(http, &url, deadline)?;
+            if !reload || reloads >= MAX_RELOADS {
+                return Ok(html);
+            }
+            // The same client is reused, so cookies carry over to the new load.
+            reloads += 1;
+            http = returned;
+            url = final_url;
+        }
+    }
+
+    /// Loads one document and runs its scripts. Returns the HTML, the final URL,
+    /// the HTTP client, and whether the page asked to be reloaded.
+    fn load_page(
+        &self,
+        http: Http,
+        url: &str,
+        deadline: Instant,
+    ) -> Result<(String, String, Http, bool), String> {
         let page = http
             .get(Kind::Navigate, url)
             .map_err(|e| format!("fetch failed: {e}"))?;
@@ -657,19 +686,23 @@ impl Renderer {
                 scripts_run: 0,
                 last_activity: Instant::now(),
                 inflight: 0,
+                reload: false,
+                hold_until: None,
                 wrappers: None,
                 hooks: None,
             });
         });
 
         let result = context.with(|ctx| self.run_page(ctx, &final_url, &fingerprint, deadline));
-        PAGE.with(|slot| {
-            *slot.borrow_mut() = None;
-        });
+        // Taken while the runtime is alive: the page holds JavaScript values.
+        let page = PAGE.with(|slot| slot.borrow_mut().take());
         if timed_out.load(Ordering::Relaxed) && result.is_err() {
             return Err("timeout".into());
         }
-        result
+        let html = result?;
+        let page = page.ok_or("page runtime is not active")?;
+        let reload = page.reload;
+        Ok((html, final_url, page.http, reload))
     }
 
     fn run_page<'js>(
@@ -780,18 +813,30 @@ impl Renderer {
             let settled = Instant::now() >= settle_cap;
             drain(ctx);
             let ran_timer = run_due_timers(ctx, !settled)?;
+            // Promises queued by a timer can schedule the next one, so settle
+            // them before deciding whether anything is still pending.
+            drain(ctx);
             if ran_timer && !settled {
                 self.run_scripts(ctx)?;
                 drain(ctx);
             }
-            let (inflight, last, next_due) = with_page(|p| {
-                let next = p.timers.iter().map(|t| t.due).min();
-                (p.inflight, p.last_activity, next)
-            });
-            if inflight == 0 && (last.elapsed() >= idle_for || settled) {
+            if with_page(|p| p.reload) {
                 break;
             }
-            if settled {
+            let (inflight, last, next_due, held) = with_page(|p| {
+                let next = p.timers.iter().map(|t| t.due).min();
+                let now = Instant::now();
+                // Stop holding shortly before the deadline, to return the page
+                // instead of a timeout.
+                let held = p.hold_until.is_some_and(|until| now < until)
+                    && now + Duration::from_secs(1) < deadline
+                    && p.timers.iter().any(|t| t.interval.is_none());
+                (p.inflight, p.last_activity, next, held)
+            });
+            if !held && inflight == 0 && (last.elapsed() >= idle_for || settled) {
+                break;
+            }
+            if settled && !held {
                 std::thread::sleep(Duration::from_millis(25));
                 continue;
             }
@@ -948,7 +993,7 @@ fn install_globals<'js>(ctx: &Ctx<'js>, page_url: &str, fingerprint: &Fingerprin
     location.set("origin", parsed.origin().ascii_serialization())?;
     location.set("assign", Func::from(|_url: String| {}))?;
     location.set("replace", Func::from(|_url: String| {}))?;
-    location.set("reload", Func::from(|| {}))?;
+    location.set("reload", Func::from(|| with_page(|p| p.reload = true)))?;
     location.set("toString", Func::from({
         let href = parsed.as_str().to_string();
         move || href.clone()
@@ -1008,6 +1053,11 @@ fn install_globals<'js>(ctx: &Ctx<'js>, page_url: &str, fingerprint: &Fingerprin
         }),
     )?;
     natives.set("fetch", Func::from(native_fetch))?;
+    natives.set(
+        "hold",
+        Func::from(|| with_page(|p| p.hold_until = Some(Instant::now() + WORKER_HOLD))),
+    )?;
+    natives.set("sha", Func::from(native_sha))?;
     natives.set("fragment", Func::from(native_fragment))?;
     natives.set("comment", Func::from(native_comment))?;
     natives.set("clone", Func::from(native_clone))?;
@@ -1020,6 +1070,18 @@ fn install_globals<'js>(ctx: &Ctx<'js>, page_url: &str, fingerprint: &Fingerprin
     };
     with_page(|p| p.hooks = Some(hooks));
     Ok(())
+}
+
+fn native_sha<'js>(ctx: Ctx<'js>, bits: u32, data: TypedArray<'js, u8>) -> rquickjs::Result<ArrayBuffer<'js>> {
+    // SAFETY: no JavaScript runs while the slice is in use, so the buffer cannot
+    // be changed or detached under it.
+    let bytes = unsafe { data.as_bytes() }.ok_or(Error::Unknown)?;
+    let digest = match bits {
+        384 => Sha384::digest(bytes).to_vec(),
+        512 => Sha512::digest(bytes).to_vec(),
+        _ => Sha256::digest(bytes).to_vec(),
+    };
+    ArrayBuffer::new(ctx, digest)
 }
 
 fn native_fragment<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Class<'js, JsNode>> {
